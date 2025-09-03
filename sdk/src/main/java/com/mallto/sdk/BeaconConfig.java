@@ -14,6 +14,7 @@ public class BeaconConfig {
     private final String userId;
     private final Notification notification;
     private final boolean ignoreCertification;
+    private final int mode;
 
     private BeaconConfig(Builder builder) {
         this.domain = builder.domain;
@@ -24,6 +25,7 @@ public class BeaconConfig {
         this.notification = builder.notification;
         this.userId = builder.userId;
         this.ignoreCertification = builder.ignoreCertification;
+        this.mode = builder.mode;
     }
 
     public static class Builder {
@@ -35,6 +37,7 @@ public class BeaconConfig {
         private Notification notification;
         private String userId;
         private boolean ignoreCertification;
+        private int mode;
 
         public Builder(String domain, String projectUUID) {
             if (TextUtils.isEmpty(domain) || TextUtils.isEmpty(projectUUID)) {
@@ -75,6 +78,10 @@ public class BeaconConfig {
             return this;
         }
 
+        public Builder setMode(int mode) {
+            this.mode = mode;
+            return this;
+        }
 
         public BeaconConfig build() {
             return new BeaconConfig(this);
@@ -113,5 +120,15 @@ public class BeaconConfig {
 
     public boolean isIgnoreCertification() {
         return ignoreCertification;
+    }
+
+    public int getMode() {
+        return mode;
+    }
+
+    public static class Mode {
+        public static final int AUTO = 0;
+        public static final int AOA = 2;
+        public static final int SCAN = 1;
     }
 }

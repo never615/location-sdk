@@ -23,6 +23,7 @@ public class BeaconSDK {
         if (config.getDeviceUUIDList() != null && !config.getDeviceUUIDList().isEmpty()) {
             Global.setSupportedUUIDList(config.getDeviceUUIDList());
         }
+        Global.mode = config.getMode();
         Global.scanInterval = config.getScanInterval();
         if (config.getNotification() != null) {
             Global.notification = config.getNotification();

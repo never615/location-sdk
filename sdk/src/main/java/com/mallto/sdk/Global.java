@@ -2,14 +2,13 @@ package com.mallto.sdk;
 
 import android.app.Notification;
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.annotation.NonNull;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 public class Global {
     public static boolean debug = false;
@@ -30,6 +29,10 @@ public class Global {
     public static Notification notification;
 
     public static boolean ignoreCertification = false;
+
+    public static Handler uiHandler = new Handler(Looper.getMainLooper());
+
+    public static int mode = 0;
 
     static void setSupportedUUIDList(@NonNull List<String> uuids) {
         mallToUuids.clear();

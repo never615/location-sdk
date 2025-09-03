@@ -57,9 +57,9 @@ public class MainActivity extends AppCompatActivity {
     //---------- 开发环境 end --------------
 
     //hkt 办公室ibeacon uuid
-    public static final String IBEACON_UUID = "FDA50693-A4E2-4FB1-AFCF-C6EB07647827";
+//    public static final String IBEACON_UUID = "FDA50693-A4E2-4FB1-AFCF-C6EB07647827";
     //墨兔办公室ibeacon uuid
-//	public static final String IBEACON_UUID = "FDA50693-A4E2-4FB1-AFCF-C6EB07647826";
+	public static final String IBEACON_UUID = "FDA50693-A4E2-4FB1-AFCF-C6EB07647826";
 
     private final Adapter adapter = new Adapter();
     private Button startBtn;
@@ -134,6 +134,7 @@ public class MainActivity extends AppCompatActivity {
                 .setDeviceUUIDList(uuidList)
                 .setUserName("001")
                 .setNotification(notification)
+                .setMode(BeaconConfig.Mode.AUTO)
                 .build());
         BeaconSDK.start(new BeaconSDK.Callback() {
             @Override

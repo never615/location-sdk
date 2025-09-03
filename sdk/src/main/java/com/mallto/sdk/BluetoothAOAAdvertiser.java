@@ -1,22 +1,16 @@
 package com.mallto.sdk;
 
 import android.Manifest;
-import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
 import android.bluetooth.le.AdvertiseCallback;
 import android.bluetooth.le.AdvertiseData;
 import android.bluetooth.le.AdvertiseSettings;
 import android.bluetooth.le.BluetoothLeAdvertiser;
-import android.content.Context;
-import android.os.ParcelUuid;
 
+import androidx.annotation.Nullable;
 import androidx.annotation.RequiresPermission;
 
-import org.altbeacon.beacon.BeaconManager;
-
 import java.nio.ByteBuffer;
-import java.util.Arrays;
 
 public class BluetoothAOAAdvertiser {
 
@@ -33,7 +27,7 @@ public class BluetoothAOAAdvertiser {
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
-    public void startAdvertising() {
+    public void startAdvertising(@Nullable BeaconSDK.Callback callback) {
         AdvertiseSettings advertiseSettings = new AdvertiseSettings.Builder()
                 .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                 .setConnectable(false)
@@ -75,6 +69,12 @@ public class BluetoothAOAAdvertiser {
             public void onStartSuccess(AdvertiseSettings settingsInEffect) {
                 super.onStartSuccess(settingsInEffect);
                 // 广播启动成功
+                // 广播启动成功
+                Global.uiHandler.post(() -> {
+                    if (callback != null) {
+                        callback.onAdvertising();
+                    }
+                });
             }
 
             @Override
@@ -83,6 +83,11 @@ public class BluetoothAOAAdvertiser {
                 // 广播启动失败
                 //1: 广播包太长
                 MtLog.e("AdvertiseCallback onStartFailure:" + errorCode);
+                Global.uiHandler.post(() -> {
+                    if (callback != null) {
+                        callback.onError("AdvertiseCallback:" + errorCode);
+                    }
+                });
             }
         };
 

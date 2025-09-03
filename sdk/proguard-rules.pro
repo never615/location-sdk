@@ -23,5 +23,7 @@
 -keep class com.mallto.sdk.bean.** {*;}
 -keep class com.mallto.sdk.BeaconConfig {*;}
 -keep class com.mallto.sdk.BeaconConfig$Builder {*;}
+-keep class com.mallto.sdk.BeaconConfig$Mode {*;}
+
 -keep class com.mallto.sdk.BeaconSDK {*;}
 -keep class com.mallto.sdk.BeaconSDK$Callback {*;}

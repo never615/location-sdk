@@ -4,6 +4,9 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.bluetooth.le.AdvertiseCallback;
 import android.bluetooth.le.AdvertiseSettings;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -12,6 +15,7 @@ import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresPermission;
+import androidx.core.app.ActivityCompat;
 
 import com.mallto.sdk.bean.MalltoBeacon;
 import com.mallto.sdk.callback.FetchSlugCallback;
@@ -41,7 +45,9 @@ public class Internal {
     private static final BoundedQueue<Boolean> qualityQueue = new BoundedQueue<>(10);
 
     public static boolean isRunning() {
-        return sBeaconManager != null && !sBeaconManager.getRangingNotifiers().isEmpty();
+        boolean isScan = sBeaconManager != null && !sBeaconManager.getRangingNotifiers().isEmpty();
+        boolean isAoa = isAdvertising;
+        return isScan || isAoa;
     }
 
     public static void updateUserId(String userId) {
@@ -70,7 +76,13 @@ public class Internal {
         doAfterFetchSlug(new OnFetchSlugCallback() {
             @Override
             public void onSuccess() {
-                startRangingOrAoa(callback);
+                if (Global.mode == BeaconConfig.Mode.AUTO) {
+                    startRangingOrAoa(true, callback);
+                } else if (Global.mode == BeaconConfig.Mode.AOA) {
+                    startAoA(Global.application, callback);
+                } else if (Global.mode == BeaconConfig.Mode.SCAN) {
+                    startRangingOrAoa(false, callback);
+                }
             }
 
             @Override
@@ -84,7 +96,7 @@ public class Internal {
         });
     }
 
-    private static void startRangingOrAoa(BeaconSDK.Callback callback) {
+    private static void startRangingOrAoa(boolean enableAOA, BeaconSDK.Callback callback) {
         BeaconParser parser = new BeaconParser().setBeaconLayout(Global.BEACON_LAYOUT);
         sBeaconManager = BeaconManager.getInstanceForApplication(Global.application);
         sBeaconManager.getBeaconParsers().add(parser);
@@ -103,30 +115,25 @@ public class Internal {
             if (!supportedBeacons.isEmpty()) {
                 // stopAdvertising() AOA
                 lastReportTs = SystemClock.elapsedRealtime();
-                if (shouldStopAdvertising()) {
+                if (enableAOA && shouldStopAdvertising()) {
                     stopAdvertising();
                 }
                 List<MalltoBeacon> malltoBeacons = convertToMallToBeacons(supportedBeacons);
                 HttpUtil.upload(Global.slug, malltoBeacons);
-                Instance.handler.post(() -> {
+                Global.uiHandler.post(() -> {
                     if (callback != null) {
                         callback.onRangingBeacons(malltoBeacons);
                     }
                 });
                 MtLog.i("upload... size=" + supportedBeacons.size());
             } else {
-                if (SystemClock.elapsedRealtime() - lastReportTs > Global.regionTimeout) {
+                if (enableAOA && SystemClock.elapsedRealtime() - lastReportTs > Global.regionTimeout) {
                     // advertising AOA
                     if (isAdvertising) {
                         return;
                     }
                     MtLog.d("AOA...");
-                    Instance.handler.post(() -> {
-                        if (callback != null) {
-                            callback.onAdvertising();
-                        }
-                    });
-                    advertising();
+                    advertising(callback);
                 }
             }
         });
@@ -220,16 +227,23 @@ public class Internal {
         stopAdvertising();
     }
 
+    static void startAoA(Context context, BeaconSDK.Callback callback) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ActivityCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
+            callback.onError("permission not granted: android.permission.BLUETOOTH_ADVERTISE");
+            return;
+        }
+        advertising(callback);
+    }
     private static boolean isAdvertising = false;
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
     @SuppressLint("MissingPermission")
-    private static void advertising() {
+    private static void advertising(@Nullable BeaconSDK.Callback callback) {
         isAdvertising = true;
         if (BEACON) {
             advertisingBeacon();
         } else {
-            BluetoothAOAAdvertiser.INSTANCE.startAdvertising();
+            BluetoothAOAAdvertiser.INSTANCE.startAdvertising(callback);
         }
     }
 
