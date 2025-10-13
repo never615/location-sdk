@@ -45,7 +45,11 @@ public class Internal {
     private static final BoundedQueue<Boolean> qualityQueue = new BoundedQueue<>(10);
 
     public static boolean isRunning() {
-        boolean isScan = sBeaconManager != null && !sBeaconManager.getRangingNotifiers().isEmpty();
+        boolean isScan = false;
+        BeaconManager bm = sBeaconManager;
+        if (bm != null) {
+            isScan = !bm.getRangingNotifiers().isEmpty();
+        }
         boolean isAoa = isAdvertising;
         return isScan || isAoa;
     }
@@ -67,7 +71,6 @@ public class Internal {
 
     static class Instance {
         public static Region region = new Region("all-beacons-region", null, null, null);
-        private static final Handler handler = new Handler(Looper.getMainLooper());
     }
 
 
@@ -76,18 +79,20 @@ public class Internal {
         doAfterFetchSlug(new OnFetchSlugCallback() {
             @Override
             public void onSuccess() {
-                if (Global.mode == BeaconConfig.Mode.AUTO) {
-                    startRangingOrAoa(true, callback);
-                } else if (Global.mode == BeaconConfig.Mode.AOA) {
-                    startAoA(Global.application, callback);
-                } else if (Global.mode == BeaconConfig.Mode.SCAN) {
-                    startRangingOrAoa(false, callback);
-                }
+                Global.uiHandler.post(() -> {
+                    if (Global.mode == BeaconConfig.Mode.AUTO) {
+                        startRangingOrAoa(true, callback);
+                    } else if (Global.mode == BeaconConfig.Mode.AOA) {
+                        startAoA(Global.application, callback);
+                    } else if (Global.mode == BeaconConfig.Mode.SCAN) {
+                        startRangingOrAoa(false, callback);
+                    }
+                });
             }
 
             @Override
             public void onFail(String error) {
-                Instance.handler.post(() -> {
+                Global.uiHandler.post(() -> {
                     if (callback != null) {
                         callback.onError(error);
                     }
@@ -96,9 +101,21 @@ public class Internal {
         });
     }
 
-    private static void startRangingOrAoa(boolean enableAOA, BeaconSDK.Callback callback) {
+    private synchronized static void startRangingOrAoa(boolean enableAOA, BeaconSDK.Callback callback) {
+        if (Global.application == null) {
+            if (callback != null) {
+                callback.onError("application is null");
+            }
+            return;
+        }
         BeaconParser parser = new BeaconParser().setBeaconLayout(Global.BEACON_LAYOUT);
         sBeaconManager = BeaconManager.getInstanceForApplication(Global.application);
+        if (sBeaconManager == null) {
+            if (callback != null) {
+                callback.onError("BeaconManager not initialized");
+            }
+            return;
+        }
         sBeaconManager.getBeaconParsers().add(parser);
         long interval = Math.max(Global.scanInterval, 1100L);
         sBeaconManager.setForegroundScanPeriod(interval);
@@ -216,10 +233,11 @@ public class Internal {
 
     }
 
-    public static void stop() {
-        if (sBeaconManager != null) {
-            sBeaconManager.stopRangingBeacons(Instance.region);
-            sBeaconManager.removeAllRangeNotifiers();
+    public synchronized static void stop() {
+        BeaconManager bm = sBeaconManager;
+        if (bm != null) {
+            bm.stopRangingBeacons(Instance.region);
+            bm.removeAllRangeNotifiers();
             sBeaconManager = null;
         }
         callback = null;
@@ -227,7 +245,7 @@ public class Internal {
         stopAdvertising();
     }
 
-    static void startAoA(Context context, BeaconSDK.Callback callback) {
+    synchronized static void startAoA(Context context, BeaconSDK.Callback callback) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ActivityCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
             callback.onError("permission not granted: android.permission.BLUETOOTH_ADVERTISE");
             return;
