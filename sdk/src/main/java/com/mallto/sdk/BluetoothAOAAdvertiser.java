@@ -16,18 +16,27 @@ public class BluetoothAOAAdvertiser {
 
     private static final String BLUETOOTH_AOA_SERVICE_UUID = "0000110a-0000-1000-8000-00805f9b34fb";
 
-    private final BluetoothLeAdvertiser mBluetoothLeAdvertiser;
+    @Nullable
+    private BluetoothLeAdvertiser mBluetoothLeAdvertiser;
     private AdvertiseCallback mAdvertiseCallback;
 
     public static BluetoothAOAAdvertiser INSTANCE = new BluetoothAOAAdvertiser();
 
-    public BluetoothAOAAdvertiser() {
-        BluetoothAdapter bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
-        mBluetoothLeAdvertiser = bluetoothAdapter.getBluetoothLeAdvertiser();
+    private BluetoothAOAAdvertiser() {
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
     public void startAdvertising(@Nullable BeaconSDK.Callback callback) {
+        BluetoothAdapter bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
+        mBluetoothLeAdvertiser = bluetoothAdapter.getBluetoothLeAdvertiser();
+        if (mBluetoothLeAdvertiser == null) {
+            Global.uiHandler.post(() -> {
+                if (callback != null) {
+                    callback.onError("当前设备不支持蓝牙广播功能");
+                }
+            });
+            return;
+        }
         AdvertiseSettings advertiseSettings = new AdvertiseSettings.Builder()
                 .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                 .setConnectable(false)
