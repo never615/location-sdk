@@ -13,6 +13,7 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresPermission;
 import androidx.core.app.ActivityCompat;
@@ -54,18 +55,14 @@ public class Internal {
         return isScan || isAoa;
     }
 
-    public static void updateUserId(String userId) {
-        if (userId == null) {
+    public static void updateUserIdentifier(String userIdentifier) {
+        if (userIdentifier == null) {
             return;
         }
-        if ("unknown".equals(userId) || TextUtils.isEmpty(userId)) {
-            // 解绑username 调用接口解除userid 和设备的绑定
-            Global.userId = "unknown";
-            Global.slug = null;
-            bindUserId("");
+        if ("unknown".equals(userIdentifier) || TextUtils.isEmpty(userIdentifier)) {
+            Global.userIdentifier = "unknown";
         } else {
-            Global.userId = userId;
-            bindUserId(userId);
+            Global.userIdentifier = userIdentifier;
         }
     }
 
@@ -75,39 +72,21 @@ public class Internal {
 
 
     static void start(BeaconSDK.Callback callback) {
-//        Internal.callback = callback;
-        doAfterFetchSlug(new OnFetchSlugCallback() {
-            @Override
-            public void onSuccess() {
-                Global.uiHandler.post(() -> {
-                    if (Global.mode == BeaconConfig.Mode.AUTO) {
-                        startRangingOrAoa(true, callback);
-                    } else if (Global.mode == BeaconConfig.Mode.AOA) {
-                        startAoA(Global.application, callback);
-                    } else if (Global.mode == BeaconConfig.Mode.SCAN) {
-                        startRangingOrAoa(false, callback);
-                    }
-                });
-            }
-
-            @Override
-            public void onFail(String error) {
-                Global.uiHandler.post(() -> {
-                    if (callback != null) {
-                        callback.onError(error);
-                    }
-                });
-            }
+        Global.uiHandler.post(() -> {
+            startRangingOrAoa(callback);
         });
     }
 
-    private synchronized static void startRangingOrAoa(boolean enableAOA, BeaconSDK.Callback callback) {
+    private synchronized static void startRangingOrAoa(BeaconSDK.Callback callback) {
         if (Global.application == null) {
             if (callback != null) {
                 callback.onError("application is null");
             }
             return;
         }
+        // 启动运动检测
+        MotionDetector.INSTANCE.start(Global.application);
+
         BeaconParser parser = new BeaconParser().setBeaconLayout(Global.BEACON_LAYOUT);
         sBeaconManager = BeaconManager.getInstanceForApplication(Global.application);
         if (sBeaconManager == null) {
@@ -117,10 +96,9 @@ public class Internal {
             return;
         }
         sBeaconManager.getBeaconParsers().add(parser);
-        long interval = Math.max(Global.scanInterval, 1100L);
-        sBeaconManager.setForegroundScanPeriod(interval);
+        sBeaconManager.setForegroundScanPeriod(Global.SCAN_INTERVAL);
         sBeaconManager.setBackgroundBetweenScanPeriod(0L);
-        sBeaconManager.setBackgroundScanPeriod(interval);
+        sBeaconManager.setBackgroundScanPeriod(Global.SCAN_INTERVAL);
         sBeaconManager.enableForegroundServiceScanning(Global.notification, 456);
         sBeaconManager.removeAllRangeNotifiers();
         sBeaconManager.addRangeNotifier((beacons, region) -> {
@@ -129,30 +107,10 @@ public class Internal {
             // 是否存在信号强度>-90的beacon
             // 队列保存每次扫描的质量，true的个数/qualityQueue.size
             qualityQueue.add(checkQuality(supportedBeacons));
-            if (!supportedBeacons.isEmpty()) {
-                // stopAdvertising() AOA
-                lastReportTs = SystemClock.elapsedRealtime();
-                if (enableAOA && shouldStopAdvertising()) {
-                    stopAdvertising();
-                }
-                List<MalltoBeacon> malltoBeacons = convertToMallToBeacons(supportedBeacons);
-                HttpUtil.upload(Global.slug, malltoBeacons);
-                Global.uiHandler.post(() -> {
-                    if (callback != null) {
-                        callback.onRangingBeacons(malltoBeacons);
-                    }
-                });
-                MtLog.i("upload... size=" + supportedBeacons.size());
-            } else {
-                if (enableAOA && SystemClock.elapsedRealtime() - lastReportTs > Global.regionTimeout) {
-                    // advertising AOA
-                    if (isAdvertising) {
-                        return;
-                    }
-                    MtLog.d("AOA...");
-                    advertising(callback);
-                }
-            }
+            List<MalltoBeacon> malltoBeacons = convertToMallToBeacons(supportedBeacons);
+
+            dualAdvertising(malltoBeacons, callback);
+
         });
         // 因为要过滤多个uuid，所以不按region过滤
         Region region = Instance.region;
@@ -189,14 +147,8 @@ public class Internal {
     @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
     private static void stopAdvertising() {
         isAdvertising = false;
-        if (BEACON) {
-            if (transmitter != null) {
-                transmitter.stopAdvertising();
-            }
-        } else {
-            BluetoothAOAAdvertiser.INSTANCE.stopAdvertising();
-        }
-
+        // 停止双广播
+        DualAdvertiser.INSTANCE.stopAdvertising();
     }
 
     /**
@@ -243,58 +195,12 @@ public class Internal {
         callback = null;
         qualityQueue.clear();
         stopAdvertising();
+        // 停止运动检测
+        MotionDetector.INSTANCE.stop();
     }
 
-    synchronized static void startAoA(Context context, BeaconSDK.Callback callback) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ActivityCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
-            callback.onError("permission not granted: android.permission.BLUETOOTH_ADVERTISE");
-            return;
-        }
-        advertising(callback);
-    }
     private static boolean isAdvertising = false;
 
-    @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
-    @SuppressLint("MissingPermission")
-    private static void advertising(@Nullable BeaconSDK.Callback callback) {
-        isAdvertising = true;
-        if (BEACON) {
-            advertisingBeacon();
-        } else {
-            BluetoothAOAAdvertiser.INSTANCE.startAdvertising(callback);
-        }
-    }
-
-    private static void advertisingBeacon() {
-        Beacon beacon = new Beacon.Builder()
-                .setId1("000050bd-84b1-329f-149d-dd6fd3100f38")
-                .setId2("29229")
-                .setId3("43102")
-                .setManufacturer(0x004c)
-                .setBluetoothName("mall-1")
-//                .setManufacturer(0x0118) // Radius Networks.  Change this for other beacon layouts
-//                .setTxPower(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-//                .setDataFields(Arrays.asList(new Long[]{0l})) // Remove this for beacon layouts without d: fields
-                .build();
-        BeaconParser parser = new BeaconParser().setBeaconLayout(Global.BEACON_LAYOUT);
-        int result = BeaconTransmitter.checkTransmissionSupported(Global.application);
-        Log.d("beacon", "support advertising: " + result);
-        transmitter = new BeaconTransmitter(Global.application, parser);
-        transmitter.setAdvertiseTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH);
-        transmitter.setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY);
-        transmitter.startAdvertising(beacon, new AdvertiseCallback() {
-            @Override
-            public void onStartSuccess(AdvertiseSettings settingsInEffect) {
-                super.onStartSuccess(settingsInEffect);
-            }
-
-            @Override
-            public void onStartFailure(int errorCode) {
-                super.onStartFailure(errorCode);
-                Log.e("beacon", "advertising failed " + errorCode);
-            }
-        });
-    }
 
     private static List<MalltoBeacon> convertToMallToBeacons(List<Beacon> beaconList) {
         List<MalltoBeacon> result = new ArrayList<>();
@@ -309,48 +215,63 @@ public class Internal {
         return result;
     }
 
-    public static void doAfterFetchSlug(@Nullable OnFetchSlugCallback callback) {
-        String userId = Global.userId;
-        String slug = Global.slug;
-        if (TextUtils.isEmpty(slug)) {
-            HttpUtil.fetchUserSlug(userId, new FetchSlugCallback() {
-                @Override
-                public void onSuccess(String slug) {
-                    if (callback != null) {
-                        callback.onSuccess();
-                    }
-                }
-
-                @Override
-                public void onFail(String reason) {
-                    if (callback != null) {
-                        callback.onFail(reason);
-                    }
-                }
-            });
-        } else {
-            if (callback != null) {
-                callback.onSuccess();
-            }
+    /**
+     * 转发 beacon 广播
+     * @param beacons beacon 列表
+     * @param callback 回调
+     */
+    @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
+    private static void forwardBeaconBroadcast(List<MalltoBeacon> beacons, BeaconSDK.Callback callback) {
+        if (beacons == null || beacons.isEmpty()) {
+            return;
         }
+
+        // 获取3字节唯一标识（从 Global.userIdentifier 获取）
+        byte[] uniqueId = getUniqueIdBytes();
+
+        // 从运动检测器获取运动状态
+        byte motionState = MotionDetector.INSTANCE.getMotionState();
+
+        // 启动广播
+        BeaconForwardAdvertiser.INSTANCE.startAdvertising(beacons, uniqueId, motionState, callback);
     }
 
-    public interface OnFetchSlugCallback {
-        void onSuccess();
-        void onFail(String error);
+    /**
+     * 同时广播 BeaconForward 和 AOA
+     * @param beacons beacon 列表
+     * @param callback 回调
+     */
+    @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
+    private static void dualAdvertising(@NonNull List<MalltoBeacon> beacons, BeaconSDK.Callback callback) {
+        // 获取3字节唯一标识（从 Global.userIdentifier 获取）
+        byte[] uniqueId = getUniqueIdBytes();
+
+        // 从运动检测器获取运动状态
+        byte motionState = MotionDetector.INSTANCE.getMotionState();
+
+        // 同时启动两个广播
+        DualAdvertiser.INSTANCE.startDualAdvertising(beacons, uniqueId, motionState, callback);
+        isAdvertising = true;
     }
 
-    public static void bindUserId(String userId) {
-        HttpUtil.fetchUserSlug(userId, new FetchSlugCallback() {
-            @Override
-            public void onSuccess(String slug) {
+    /**
+     * 从 Global.userIdentifier 获取3字节唯一标识
+     * @return 3字节数组
+     */
+    private static byte[] getUniqueIdBytes() {
+        String userIdentifier = Global.userIdentifier;
+        if (userIdentifier == null || userIdentifier.length() < 6) {
+            // 如果 userIdentifier 不足6位，返回默认值
+            return new byte[]{0x00, 0x00, 0x00};
+        }
 
-            }
-
-            @Override
-            public void onFail(String reason) {
-
-            }
-        });
+        try {
+            // 取前6位16进制字符，转换为3字节
+            String hexStr = userIdentifier.substring(0, 6);
+            return AoaUtils.hexStringToBytes(hexStr);
+        } catch (Exception e) {
+            MtLog.e("解析 uniqueId 失败: " + e.getMessage());
+            return new byte[]{0x00, 0x00, 0x00};
+        }
     }
 }

@@ -14,20 +14,29 @@ public class AoaUtils {
 	}
 
 
-	public static String getAoaData() {
-//		String id1 = hexRandom(2);
-//		String id2 = hexRandom(2);
-//		String id3 = hexRandom(2);
-		String uuid = "0001";
-		String deviceIdFromServer = Global.slug; //16进制,服务器下发的设备唯一标识
-		String checkSum = checksumFunc("1B", "03", "00", "01", deviceIdFromServer);
-		String userData = deviceIdFromServer + checkSum;
-		String aoaData = "03" + uuid + userData + "50bd" + "84b1" + "329f" + "149d" + "dd6f" + "d310" + "0f38" + "722d" + "a85e" + "c258";
-//		String[] serviceUuids = new String[]{
-//			uuid, userData1, userData2, "bd50", "b184", "9f32", "9d14", "6fdd", "10d3", "380f", "2d72", "5ea8", "58c2"
-//		};
+	public static String getAoaData(byte[] userIdentifier) {
 
-		return aoaData;
+		byte xx1 = 0x00;
+		byte xx2 = MotionDetector.INSTANCE.getMotionStateXX2ForAoa();
+
+		byte xx3 = userIdentifier[0];
+		byte xx4 = userIdentifier[1];
+		byte xx5 = userIdentifier[2];
+
+		byte checkSum = (byte) (0x1B + 0x03 + xx1 + xx2 + xx3 + xx4 + xx5);
+		String cte = "50bd84b1329f149ddd6fd3100f38722da85ec258";
+		StringBuilder sb = new StringBuilder();
+//		sb.append("000000");// 忽略
+		sb.append("03");// 固定标识
+		sb.append(String.format("%02x", xx1 & 0xFF)); // 0xXX1
+		sb.append(String.format("%02x", xx2 & 0xFF)); // 0xXX2
+		sb.append(String.format("%02x", xx3 & 0xFF)); // 0xXX3
+		sb.append(String.format("%02x", xx4 & 0xFF)); // 0xXX4
+		sb.append(String.format("%02x", xx5 & 0xFF)); // 0xXX5
+		sb.append(String.format("%02x", checkSum & 0xFF)); // checksum
+		sb.append(cte); // CTE
+
+		return sb.toString();
 	}
 
 	public static String hexRandom(int length) {

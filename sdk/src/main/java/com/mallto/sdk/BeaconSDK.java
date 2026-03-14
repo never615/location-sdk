@@ -12,19 +12,13 @@ public class BeaconSDK {
     public static void init(BeaconConfig config) {
         Internal.stop();
         Global.debug = config.isDebug();
-        Global.domain = config.getDomain();
-        String userId = config.getUserId();
-        if (!TextUtils.isEmpty(userId)) {
-            Global.userId = userId;
-            Global.slug = null;
+        String userIdentifier = config.getUserIdentifier();
+        if (!TextUtils.isEmpty(userIdentifier)) {
+            Global.userIdentifier = userIdentifier;
         }
-        Global.projectUUID = config.getProjectUUID();
-        Global.ignoreCertification = config.isIgnoreCertification();
         if (config.getDeviceUUIDList() != null && !config.getDeviceUUIDList().isEmpty()) {
             Global.setSupportedUUIDList(config.getDeviceUUIDList());
         }
-        Global.mode = config.getMode();
-        Global.scanInterval = config.getScanInterval();
         if (config.getNotification() != null) {
             Global.notification = config.getNotification();
         }
@@ -34,7 +28,10 @@ public class BeaconSDK {
         Internal.start(callback);
     }
 
-    public static void updateBLEInfo(String userId){Internal.updateUserId(userId);}
+    public static void updateUserIdentifier(String userIdentifier) {
+        Internal.updateUserIdentifier(userIdentifier);
+    }
+
     public static void stop() {
         Internal.stop();
     }
@@ -43,16 +40,18 @@ public class BeaconSDK {
         return Internal.isRunning();
     }
 
-    public static String getUserSlug(){
-        return "";
-    }
-
     public interface Callback {
         void onRangingBeacons(List<MalltoBeacon> beacons);
 
-        void onAdvertising();
+        void onAdvertising(int type);
 
         default void onError(String error){}
+    }
+
+    public static class AdvertisingType {
+        public static final int AOA = 1;
+        public static final int BEACON_FORWARD = 2;
+        public static final int DUAL = 3;
     }
 
 }

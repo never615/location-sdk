@@ -59,7 +59,7 @@ public class MainActivity extends AppCompatActivity {
     //hkt 办公室ibeacon uuid
 //    public static final String IBEACON_UUID = "FDA50693-A4E2-4FB1-AFCF-C6EB07647827";
     //墨兔办公室ibeacon uuid
-	public static final String IBEACON_UUID = "FDA50693-A4E2-4FB1-AFCF-C6EB07647826";
+	public static final String IBEACON_UUID = "FDA50693-A4E2-4FB1-AFCF-C6EB07647827";
 
     private final Adapter adapter = new Adapter();
     private Button startBtn;
@@ -129,12 +129,11 @@ public class MainActivity extends AppCompatActivity {
         List<String> uuidList = new ArrayList<>();
         // 支持的beacon uuid
         uuidList.add(IBEACON_UUID);
-        BeaconSDK.init(new BeaconConfig.Builder(SERVER_DOMAIN, PROJECT_UUID)
+        BeaconSDK.init(new BeaconConfig.Builder()
                 .setDebug(DEBUG)
                 .setDeviceUUIDList(uuidList)
-                .setUserName("001")
+                .setUserIdentifier("01c1c9")
                 .setNotification(notification)
-                .setMode(BeaconConfig.Mode.AUTO)
                 .build());
         BeaconSDK.start(new BeaconSDK.Callback() {
             @Override
@@ -143,8 +142,8 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
-            public void onAdvertising() {
-                Toast.makeText(MainActivity.this, "advertising aoa...", Toast.LENGTH_LONG).show();
+            public void onAdvertising(int type) {
+                Toast.makeText(MainActivity.this, "advertising aoa ..." + type, Toast.LENGTH_LONG).show();
             }
 
             @Override

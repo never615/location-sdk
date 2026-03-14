@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(brew upgrade:*)",
+      "WebFetch(domain:vcn2aruzpzd4.feishu.cn)"
+    ]
+  }
+}
