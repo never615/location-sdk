@@ -27,3 +27,4 @@
 
 -keep class com.mallto.sdk.BeaconSDK {*;}
 -keep class com.mallto.sdk.BeaconSDK$Callback {*;}
+-keep class com.mallto.sdk.BeaconSDK$AdvertisingType {*;}

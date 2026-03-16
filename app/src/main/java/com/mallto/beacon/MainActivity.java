@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -138,12 +139,19 @@ public class MainActivity extends AppCompatActivity {
         BeaconSDK.start(new BeaconSDK.Callback() {
             @Override
             public void onRangingBeacons(List<MalltoBeacon> beacons) {
+                Log.d("ssj", beacons.size() + "");
                 adapter.submitList(beacons);
             }
 
             @Override
-            public void onAdvertising(int type) {
-                Toast.makeText(MainActivity.this, "advertising aoa ..." + type, Toast.LENGTH_LONG).show();
+            public void onAdvertising(int type, byte[] rawData) {
+                StringBuilder hex = new StringBuilder();
+                if (rawData != null) {
+                    for (byte b : rawData) {
+                        hex.append(String.format("%02X", b));
+                    }
+                }
+                Toast.makeText(MainActivity.this, "advertising type:" + type + " raw:" + hex, Toast.LENGTH_LONG).show();
             }
 
             @Override

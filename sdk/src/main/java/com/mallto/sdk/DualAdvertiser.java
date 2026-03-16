@@ -9,7 +9,6 @@ import android.bluetooth.le.AdvertisingSetCallback;
 import android.bluetooth.le.AdvertisingSetParameters;
 import android.bluetooth.le.BluetoothLeAdvertiser;
 import android.os.Build;
-import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
@@ -24,164 +23,198 @@ import java.util.List;
 /**
  * 双广播器：同时广播 BeaconForward 和 AOA 数据
  * 使用 startAdvertisingSet 支持多广播
+ * 首次启动广播，后续通过 setAdvertisingData 动态更新数据，避免反复 stop/start
  */
 @RequiresApi(api = Build.VERSION_CODES.O)
 public class DualAdvertiser {
 
     private static final int BEACON_COMPANY_ID = 0x8888;
-    private static final int AOA_COMPANY_ID = 0x1b1b;
+    private static final int AOA_COMPANY_ID = 0x1b03;
     private static final int MAX_BEACONS_PER_PACKET = 7;
 
     @Nullable
     private BluetoothLeAdvertiser mBluetoothLeAdvertiser;
     private AdvertisingSetCallback mBeaconCallback;
     private AdvertisingSetCallback mAoaCallback;
+    @Nullable
+    private AdvertisingSet mBeaconAdvertisingSet;
+    @Nullable
+    private AdvertisingSet mAoaAdvertisingSet;
 
     public static DualAdvertiser INSTANCE = new DualAdvertiser();
 
-    private DualAdvertiser() {
-    }
-
     /**
-     * 同时启动 BeaconForward 和 AOA 广播
+     * 同时启动/更新 BeaconForward 和 AOA 广播
      */
     @SuppressLint("MissingPermission")
     @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
     public void startDualAdvertising(List<MalltoBeacon> beacons, byte[] uniqueId, byte motionState, @Nullable BeaconSDK.Callback callback) {
-        stopAdvertising();
-
         BluetoothAdapter bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
-        MtLog.d("bluetoothAdapter isMultipleAdvertisementSupported:" + bluetoothAdapter.isMultipleAdvertisementSupported());
-
-        mBluetoothLeAdvertiser = bluetoothAdapter.getBluetoothLeAdvertiser();
-
-        if (mBluetoothLeAdvertiser == null) {
+        if (bluetoothAdapter == null) {
             Global.uiHandler.post(() -> {
                 if (callback != null) {
-                    callback.onError("当前设备不支持蓝牙广播功能");
+                    callback.onError("当前设备不支持蓝牙");
                 }
             });
             return;
         }
 
-        // 启动 BeaconForward 广播
-        if (!beacons.isEmpty()) {
-            startBeaconForwardAdvertising(beacons, uniqueId, motionState, callback);
+        if (mBluetoothLeAdvertiser == null) {
+            mBluetoothLeAdvertiser = bluetoothAdapter.getBluetoothLeAdvertiser();
+            if (mBluetoothLeAdvertiser == null) {
+                Global.uiHandler.post(() -> {
+                    if (callback != null) {
+                        callback.onError("当前设备不支持蓝牙广播功能");
+                    }
+                });
+                return;
+            }
         }
 
-        // 启动 AOA 广播
-        startAoaAdvertising(uniqueId, callback);
+        // 启动或更新 BeaconForward 广播
+        if (!beacons.isEmpty()) {
+            startOrUpdateBeaconForwardAdvertising(beacons, uniqueId, motionState, callback);
+        }
+
+        // 启动或更新 AOA 广播
+        startOrUpdateAoaAdvertising(uniqueId, callback);
     }
 
     /**
-     * 启动 BeaconForward 广播
+     * 启动或更新 BeaconForward 广播
      */
     @SuppressLint("MissingPermission")
-    private void startBeaconForwardAdvertising(List<MalltoBeacon> beacons, byte[] uniqueId, byte motionState, @Nullable BeaconSDK.Callback callback) {
-        AdvertisingSetParameters parameters = new AdvertisingSetParameters.Builder()
-                .setLegacyMode(true)
-                .setConnectable(false)
-                .setScannable(false)
-                .setInterval(AdvertisingSetParameters.INTERVAL_LOW)
-                .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
-                .build();
-
+    private void startOrUpdateBeaconForwardAdvertising(List<MalltoBeacon> beacons, byte[] uniqueId, byte motionState, @Nullable BeaconSDK.Callback callback) {
         byte[] manufacturerData = buildBeaconManufacturerData(beacons, uniqueId, motionState);
-        StringBuilder hexStr = new StringBuilder();
-        for (byte b : manufacturerData) {
-            hexStr.append(String.format("%02X", b));
-        }
-        MtLog.d("BeaconForward data hex:" + hexStr);
+        byte[] beaconRawData = buildRawAdvertisingData(BEACON_COMPANY_ID, manufacturerData);
 
         AdvertiseData advertiseData = new AdvertiseData.Builder()
                 .setIncludeDeviceName(false)
                 .addManufacturerData(BEACON_COMPANY_ID, manufacturerData)
                 .build();
 
-        mBeaconCallback = new AdvertisingSetCallback() {
-            @Override
-            public void onAdvertisingSetStarted(AdvertisingSet advertisingSet, int txPower, int status) {
-                if (status == AdvertisingSetCallback.ADVERTISE_SUCCESS) {
-                    MtLog.i("BeaconForward 广播启动成功, txPower=" + txPower);
-                    Global.uiHandler.post(() -> {
-                        if (callback != null) {
-                            callback.onAdvertising(BeaconSDK.AdvertisingType.BEACON_FORWARD);
-                        }
-                    });
-                } else {
-                    MtLog.e("BeaconForward 广播启动失败: " + status);
-                    Global.uiHandler.post(() -> {
-                        if (callback != null) {
-                            callback.onError("BeaconForward failed:" + status);
-                        }
-                    });
+        if (mBeaconAdvertisingSet != null) {
+            // 已启动，直接更新数据
+            mBeaconAdvertisingSet.setAdvertisingData(advertiseData);
+            MtLog.d("BeaconForward 广播数据已更新");
+            // 数据更新后回调
+            Global.uiHandler.post(() -> {
+                if (callback != null) {
+                    callback.onAdvertising(BeaconSDK.AdvertisingType.BEACON_FORWARD, beaconRawData);
                 }
-            }
+            });
+        } else {
+            // 首次启动
+            AdvertisingSetParameters parameters = new AdvertisingSetParameters.Builder()
+                    .setLegacyMode(true)
+                    .setConnectable(false)
+                    .setScannable(false)
+                    .setInterval(AdvertisingSetParameters.INTERVAL_LOW)
+                    .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
+                    .build();
 
-            @Override
-            public void onAdvertisingSetStopped(AdvertisingSet advertisingSet) {
-                MtLog.i("BeaconForward 广播已停止");
-            }
-        };
+            mBeaconCallback = new AdvertisingSetCallback() {
+                @Override
+                public void onAdvertisingSetStarted(AdvertisingSet advertisingSet, int txPower, int status) {
+                    if (status == AdvertisingSetCallback.ADVERTISE_SUCCESS) {
+                        mBeaconAdvertisingSet = advertisingSet;
+                        MtLog.i("BeaconForward 广播启动成功, txPower=" + txPower);
+                        Global.uiHandler.post(() -> {
+                            if (callback != null) {
+                                callback.onAdvertising(BeaconSDK.AdvertisingType.BEACON_FORWARD, beaconRawData);
+                            }
+                        });
+                    } else {
+                        MtLog.e("BeaconForward 广播启动失败: " + status);
+                        Global.uiHandler.post(() -> {
+                            if (callback != null) {
+                                callback.onError("BeaconForward failed:" + status);
+                            }
+                        });
+                    }
+                }
 
-        mBluetoothLeAdvertiser.startAdvertisingSet(
-                parameters, advertiseData, null, null, null,
-                0, 0, mBeaconCallback
-        );
+                @Override
+                public void onAdvertisingSetStopped(AdvertisingSet advertisingSet) {
+                    mBeaconAdvertisingSet = null;
+                    MtLog.i("BeaconForward 广播已停止");
+                }
+            };
+
+            mBluetoothLeAdvertiser.startAdvertisingSet(
+                    parameters, advertiseData, null, null, null,
+                    0, 0, mBeaconCallback
+            );
+        }
     }
 
     /**
-     * 启动 AOA 广播
+     * 启动或更新 AOA 广播
      */
     @SuppressLint("MissingPermission")
-    private void startAoaAdvertising(byte [] userIdentifier,@Nullable BeaconSDK.Callback callback) {
-        AdvertisingSetParameters parameters = new AdvertisingSetParameters.Builder()
-                .setLegacyMode(true)
-                .setConnectable(false)
-                .setScannable(false)
-                .setInterval(AdvertisingSetParameters.INTERVAL_LOW)
-                .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
-                .build();
-
+    private void startOrUpdateAoaAdvertising(byte[] userIdentifier, @Nullable BeaconSDK.Callback callback) {
         String aoaData = AoaUtils.getAoaData(userIdentifier);
-        MtLog.i("aoaData:" + aoaData);
         byte[] aoaDataBytes = AoaUtils.hexStringToBytes(aoaData);
+        byte[] aoaRawData = buildRawAdvertisingData(AOA_COMPANY_ID, aoaDataBytes);
 
         AdvertiseData advertiseData = new AdvertiseData.Builder()
                 .setIncludeDeviceName(false)
                 .addManufacturerData(AOA_COMPANY_ID, aoaDataBytes)
                 .build();
 
-        mAoaCallback = new AdvertisingSetCallback() {
-            @Override
-            public void onAdvertisingSetStarted(AdvertisingSet advertisingSet, int txPower, int status) {
-                if (status == AdvertisingSetCallback.ADVERTISE_SUCCESS) {
-                    MtLog.i("AOA 广播启动成功, txPower=" + txPower);
-                    Global.uiHandler.post(() -> {
-                        if (callback != null) {
-                            callback.onAdvertising(BeaconSDK.AdvertisingType.AOA);
-                        }
-                    });
-                } else {
-                    MtLog.e("AOA 广播启动失败: " + status);
-                    Global.uiHandler.post(() -> {
-                        if (callback != null) {
-                            callback.onError("AOA failed:" + status);
-                        }
-                    });
+        if (mAoaAdvertisingSet != null) {
+            // 已启动，直接更新数据
+            mAoaAdvertisingSet.setAdvertisingData(advertiseData);
+            MtLog.d("AOA 广播数据已更新");
+            // 数据更新后回调
+            Global.uiHandler.post(() -> {
+                if (callback != null) {
+                    callback.onAdvertising(BeaconSDK.AdvertisingType.AOA, aoaRawData);
                 }
-            }
+            });
+        } else {
+            // 首次启动
+            AdvertisingSetParameters parameters = new AdvertisingSetParameters.Builder()
+                    .setLegacyMode(true)
+                    .setConnectable(false)
+                    .setScannable(false)
+                    .setInterval(AdvertisingSetParameters.INTERVAL_LOW)
+                    .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
+                    .build();
 
-            @Override
-            public void onAdvertisingSetStopped(AdvertisingSet advertisingSet) {
-                MtLog.i("AOA 广播已停止");
-            }
-        };
+            mAoaCallback = new AdvertisingSetCallback() {
+                @Override
+                public void onAdvertisingSetStarted(AdvertisingSet advertisingSet, int txPower, int status) {
+                    if (status == AdvertisingSetCallback.ADVERTISE_SUCCESS) {
+                        mAoaAdvertisingSet = advertisingSet;
+                        MtLog.i("AOA 广播启动成功, txPower=" + txPower);
+                        Global.uiHandler.post(() -> {
+                            if (callback != null) {
+                                callback.onAdvertising(BeaconSDK.AdvertisingType.AOA, aoaRawData);
+                            }
+                        });
+                    } else {
+                        MtLog.e("AOA 广播启动失败: " + status);
+                        Global.uiHandler.post(() -> {
+                            if (callback != null) {
+                                callback.onError("AOA failed:" + status);
+                            }
+                        });
+                    }
+                }
 
-        mBluetoothLeAdvertiser.startAdvertisingSet(
-                parameters, advertiseData, null, null, null,
-                0, 0, mAoaCallback
-        );
+                @Override
+                public void onAdvertisingSetStopped(AdvertisingSet advertisingSet) {
+                    mAoaAdvertisingSet = null;
+                    MtLog.i("AOA 广播已停止");
+                }
+            };
+
+            mBluetoothLeAdvertiser.startAdvertisingSet(
+                    parameters, advertiseData, null, null, null,
+                    0, 0, mAoaCallback
+            );
+        }
     }
 
     /**
@@ -234,20 +267,49 @@ public class DualAdvertiser {
         }
     }
 
+    /**
+     * 构建完整的31字节广播原始数据
+     * 格式: 0x1e(length) + 0xff(AD Type) + companyId(2 bytes LE) + manufacturerData
+     */
+    private byte[] buildRawAdvertisingData(int companyId, byte[] manufacturerData) {
+        ByteBuffer buffer = ByteBuffer.allocate(31);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+        buffer.put((byte) 0x1E);
+        buffer.put((byte) 0xFF);
+        buffer.putShort((short) companyId);
+        buffer.put(manufacturerData);
+        // 填充剩余字节
+        int remaining = 31 - buffer.position();
+        for (int i = 0; i < remaining; i++) {
+            buffer.put((byte) 0x00);
+        }
+        return buffer.array();
+    }
+
     @SuppressLint("MissingPermission")
     @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
     public void stopAdvertising() {
         if (mBluetoothLeAdvertiser != null) {
             if (mBeaconCallback != null) {
-                mBluetoothLeAdvertiser.stopAdvertisingSet(mBeaconCallback);
+                try {
+                    mBluetoothLeAdvertiser.stopAdvertisingSet(mBeaconCallback);
+                } catch (Exception e) {
+                    MtLog.e("停止 BeaconForward 广播异常: " + e.getMessage());
+                }
                 mBeaconCallback = null;
-                MtLog.i("BeaconForward 广播已停止");
             }
             if (mAoaCallback != null) {
-                mBluetoothLeAdvertiser.stopAdvertisingSet(mAoaCallback);
+                try {
+                    mBluetoothLeAdvertiser.stopAdvertisingSet(mAoaCallback);
+                } catch (Exception e) {
+                    MtLog.e("停止 AOA 广播异常: " + e.getMessage());
+                }
                 mAoaCallback = null;
-                MtLog.i("AOA 广播已停止");
             }
         }
+        mBeaconAdvertisingSet = null;
+        mAoaAdvertisingSet = null;
+        mBluetoothLeAdvertiser = null;
     }
 }
+

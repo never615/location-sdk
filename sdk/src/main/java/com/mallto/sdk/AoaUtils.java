@@ -26,7 +26,6 @@ public class AoaUtils {
 		byte checkSum = (byte) (0x1B + 0x03 + xx1 + xx2 + xx3 + xx4 + xx5);
 		String cte = "50bd84b1329f149ddd6fd3100f38722da85ec258";
 		StringBuilder sb = new StringBuilder();
-//		sb.append("000000");// 忽略
 		sb.append("03");// 固定标识
 		sb.append(String.format("%02x", xx1 & 0xFF)); // 0xXX1
 		sb.append(String.format("%02x", xx2 & 0xFF)); // 0xXX2

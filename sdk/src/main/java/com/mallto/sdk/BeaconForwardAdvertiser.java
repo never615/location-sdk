@@ -72,6 +72,7 @@ public class BeaconForwardAdvertiser {
                 .build();
 
         byte[] manufacturerData = buildManufacturerData(beacons, uniqueId, motionState);
+        byte[] rawData = buildRawAdvertisingData(COMPANY_ID, manufacturerData);
         StringBuilder hexStr = new StringBuilder();
         for (byte b : manufacturerData) {
             hexStr.append(String.format("%02X", b));
@@ -89,7 +90,7 @@ public class BeaconForwardAdvertiser {
                     MtLog.i("BeaconForward 广播启动成功, txPower=" + txPower);
                     Global.uiHandler.post(() -> {
                         if (callback != null) {
-                            callback.onAdvertising(BeaconSDK.AdvertisingType.BEACON_FORWARD);
+                            callback.onAdvertising(BeaconSDK.AdvertisingType.BEACON_FORWARD, rawData);
                         }
                     });
                 } else {
@@ -163,6 +164,24 @@ public class BeaconForwardAdvertiser {
             MtLog.e("解析 minor 失败: " + minorStr);
             return 0;
         }
+    }
+
+    /**
+     * 构建完整的31字节广播原始数据
+     * 格式: 0x1e(length) + 0xff(AD Type) + companyId(2 bytes LE) + manufacturerData
+     */
+    private byte[] buildRawAdvertisingData(int companyId, byte[] manufacturerData) {
+        ByteBuffer buffer = ByteBuffer.allocate(31);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+        buffer.put((byte) 0x1E);
+        buffer.put((byte) 0xFF);
+        buffer.putShort((short) companyId);
+        buffer.put(manufacturerData);
+        int remaining = 31 - buffer.position();
+        for (int i = 0; i < remaining; i++) {
+            buffer.put((byte) 0x00);
+        }
+        return buffer.array();
     }
 
     @SuppressLint("MissingPermission")

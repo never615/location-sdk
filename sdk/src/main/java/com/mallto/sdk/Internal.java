@@ -51,8 +51,7 @@ public class Internal {
         if (bm != null) {
             isScan = !bm.getRangingNotifiers().isEmpty();
         }
-        boolean isAoa = isAdvertising;
-        return isScan || isAoa;
+        return isScan;
     }
 
     public static void updateUserIdentifier(String userIdentifier) {
@@ -109,6 +108,11 @@ public class Internal {
             qualityQueue.add(checkQuality(supportedBeacons));
             List<MalltoBeacon> malltoBeacons = convertToMallToBeacons(supportedBeacons);
 
+            Global.uiHandler.post(() -> {
+                if (callback != null) {
+                    callback.onRangingBeacons(malltoBeacons);
+                }
+            });
             dualAdvertising(malltoBeacons, callback);
 
         });

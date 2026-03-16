@@ -43,7 +43,7 @@ public class BeaconSDK {
     public interface Callback {
         void onRangingBeacons(List<MalltoBeacon> beacons);
 
-        void onAdvertising(int type);
+        void onAdvertising(int type, byte[] rawData);
 
         default void onError(String error){}
     }
@@ -51,7 +51,6 @@ public class BeaconSDK {
     public static class AdvertisingType {
         public static final int AOA = 1;
         public static final int BEACON_FORWARD = 2;
-        public static final int DUAL = 3;
     }
 
 }
